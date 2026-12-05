@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_respondent_burden",
+  "source_file": "NZHSY11_RESPONDENTBURDEN_ready.sas",
+  "source_blob_sha": "9eb48060af50333b3bdf377637b4fc84a4b448db",
+  "source_commit": "f851030db0664740d773edc3ad6026212d3df98b",
+  "notes": "Original script with the %include of the initialise program replaced by inline macro variables and small sample source datasets; the make/report macros are unchanged and called after their definitions."
+}

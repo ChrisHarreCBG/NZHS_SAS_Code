@@ -1,0 +1,9 @@
+                                            Adult Qtr 42 - Non-Response/DKR       06:47 Saturday, December 5, 2026     1
+
+                                                                            Total    Total
+                              Question    Obs        DK %         R %       DKR %     Obs
+
+                                 Q2        4       66.7%        0.0%       66.7%       6
+                                 Q1        2        0.0%       33.3%       33.3%       6
+                                 Q3        2       16.7%       16.7%       33.3%       6
+

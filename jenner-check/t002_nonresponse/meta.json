@@ -1,0 +1,7 @@
+{
+  "bundle": "t002_nonresponse",
+  "source_file": "NZHSY11_NONRESPONSE_ready.sas",
+  "source_blob_sha": "7157a3b344adb2b3e26b7603e377d12b615a60cf",
+  "source_commit": "f851030db0664740d773edc3ad6026212d3df98b",
+  "notes": "Original script with the %include of the initialise program replaced by inline macro variables and a small sample source dataset; the make/report macros are unchanged and called after their definitions."
+}

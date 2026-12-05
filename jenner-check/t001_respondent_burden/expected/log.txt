@@ -1,0 +1,283 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2
+3
+4
+5
+6
+7          *************************************************************************************************************************
+8          **                                                                                                                     **
+9          **                                                                                                                     **
+10         **  YEAR 11 RESPONDENT BURDEN REPORTS                                                                                  **
+11         **                                                                                                                     **
+12         **                                                                                                                     **
+13         *************************************************************************************************************************;
+14
+15         /*
+16
+17            1. Use NZHSRpt11_INITIALISE.sas to initialise source and ref datasets
+18               assign output filename to ods_file (as xlsx)
+19
+20            2. MAKE RESPONDENT BURDEN DATASET MACRO
+21               %Make_RB
+22                  -> ADULT_RB
+23                  -> CHILD_RB
+24                  -> RB
+25
+26            3. MAKE RESPONDENT BURDEN REPORT MACRO
+27               %Rpt_RB
+28                  -> proc tabulate RB means scores
+29
+30            4. RUN MACROS AND SET UP ODS
+31               %Sheetname(shtname)
+32                  -> set sheetname per report macro
+33               Store output path/file name macros for output
+34               Open ODS sandwich
+35               Run %Sheetname %Make and %Rpt macros/write to excel
+36               Close ODS sandwich
+37
+38         */
+39
+40
+41         /* set up ref and source dataset */
+42         /* set up ref and source dataset (stand-in for NZHSRpt11_INITIALISE.sas: macro variables and small sample source datasets) */
+43         %let qtr_in=Qtr in (42, 43);
+44         %let yr_is=(Year EQ 11);
+45         %let key_NZHS=Qtr PSU NZHSHHID;
+46         %let path_out=./;
+47
+48         data surveys_ya;
+49            length NZHSHHID $11 AR1Optionsselfcom_1-AR1Optionsselfcom_4 $1;
+50            input Qtr PSU NZHSHHID $ AR1Optionsselfcom_1 $ AR1Optionsselfcom_2 $ AR1Optionsselfcom_3 $ AR1Optionsselfcom_4 $;
+51            datalines;
+58         ;
+59         run;
+NOTE: DATA WORK.SURVEYS_YA
+
+NOTE: Processing inline DATALINES (6 lines)
+
+NOTE: The data set WORK.SURVEYS_YA has 6 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+60
+61         data surveys_yc;
+62            length NZHSHHID $11 RB1Optionsselfcom_1-RB1Optionsselfcom_4 $1;
+63            input Qtr PSU NZHSHHID $ RB1Optionsselfcom_1 $ RB1Optionsselfcom_2 $ RB1Optionsselfcom_3 $ RB1Optionsselfcom_4 $;
+64            datalines;
+69         ;
+70         run;
+NOTE: DATA WORK.SURVEYS_YC
+
+NOTE: Processing inline DATALINES (4 lines)
+
+NOTE: The data set WORK.SURVEYS_YC has 4 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+71
+72         /* create output filename */
+73         %let ods_file=NZHS_Y11_RespondentBurden.xlsx;
+74
+75
+76
+77         /* block out put %include macros to log */
+78         %if 0 %then %do;
+79
+80         /*  check macros from NZHSRpt11_INITIALISE */
+81         %put &=path_out;     * output path ;
+82         %put &=qtr_in;       * current reporting quarters ;
+83         %put &=yr_is;        * current reporting year ;
+84         %put &=key_NZHS;     * by key ;
+85         %put &=ods_file;     * output file ;
+86
+87
+88         %end;
+89         /* end block out put %include macros to log */
+90
+91         ********** MAKE RESPONDENT BURDEN DATASETS MACROS **********;
+92
+93         %macro Make_RB;
+94
+95
+96         data adult_rb;
+97            set surveys_ya(keep=&key_NZHS AR1Optionsselfcom_1-AR1Optionsselfcom_4);
+98            label
+99               RB1='Survey Length'
+100              RB2='Number of Questions'
+101              RB3='Question Complexity'
+102              RB4='Intrusiveness'
+103           ;
+104
+105           array have[4] AR1Optionsselfcom_1-AR1Optionsselfcom_4;
+106           array want[4] RB1-RB4;
+107
+108           do i = 1 to 4;
+109              want[i] = input(have[i],F1.);
+110           end;
+111
+112           AdultChild='Adult';
+113
+114           drop i AR1Optionsselfcom_1-AR1Optionsselfcom_4;
+115        run;
+116
+117        data child_rb;
+118           set surveys_yc(keep=&key_NZHS RB1Optionsselfcom_1-RB1Optionsselfcom_4);
+119           label
+120              RB1='Survey Length'
+121              RB2='Number of Questions'
+122              RB3='Question Complexity'
+123              RB4='Intrusiveness'
+124           ;
+125
+126           array have[4] RB1Optionsselfcom_1-RB1Optionsselfcom_4;
+127           array want[4] RB1-RB4;
+128
+129           do i = 1 to 4;
+130              want[i] = input(have[i],F1.);
+131           end;
+132
+133           AdultChild='Child';
+134
+135           drop i RB1Optionsselfcom_1-RB1Optionsselfcom_4;
+136        run;
+137
+138        data RB;
+139           set
+140              adult_RB
+141              child_RB
+142           ;
+143        run;
+144
+145        proc sort data=RB;
+146           by &key_NZHS AdultChild;
+147        run;
+148
+149        %mend Make_RB;
+150
+151
+152        ********** END MAKE RESPONDENT BURDEN DATASETS MACROS **********;
+153
+154        ********** REPORT RESPONDENT BURDEN  MACROS **********;
+155
+156        %macro Rpt_RB;
+157
+158        proc tabulate
+159              data=RB(where=(AdultChild='Adult'))
+160              format=4.2
+161           ;
+162           title 'Adult Respondent Burden';
+163           class qtr;
+164           var RB1-RB4;
+165           table
+166              (RB1-RB4)*mean=' ',
+167              qtr='Qtr'
+168              /
+169              box='Adult Respondent Burden';
+170           ;
+171        run;
+172        title;
+173
+174        proc tabulate
+175              data=RB(where=(AdultChild='Child'))
+176              format=4.2
+177           ;
+178           title 'Child Respondent Burden';
+179           class qtr;
+180           var RB1-RB4;
+181           table
+182              (RB1-RB4)*mean=' ',
+183              qtr='Qtr'
+184              /
+185              box='Child Respondent Burden';
+186           ;
+187        run;
+188        title;
+189
+190        %mend Rpt_RB;
+191
+192
+193        ********** END REPORT RESPONDENT BURDEN  MACROS **********;
+194
+195
+196        /* RUN OUTPUT */
+197
+198        /* create sheetname macro  for ODS */
+199        %macro Sheetname(shtname);
+200           ods excel options(sheet_name="&shtname");
+201        %mend sheetname;
+202
+203
+204
+205        /* create ods filepath/file name */
+206        %let ods_pathfile="&path_out.&ods_file";
+207
+208        %put &=ods_pathfile;
+209
+210
+211        /* START block out ods output */
+212        %if 0 %then %do;
+213
+214        /* run ODS process - initialise and run through each report with new sheetname */
+215
+216        /* open ODS sandwich */
+217        ods excel close;
+218        ods excel file = &ods_pathfile
+219        options(
+220           sheet_interval='page'
+221           embedded_titles='on'
+222        );
+223
+224
+225        /* run make macros and write to excel */
+226
+227        %Make_RB;
+228        %Sheetname(RespondentBurden);
+229        %Rpt_RB;
+230
+231        /* close ODS sandwich */
+232        ods excel close;
+233
+234
+235
+236        %end
+237        /* END block out ods output */
+ODS_PATHFILE="./NZHS_Y11_RespondentBurden.xlsx"
+238
+239
+240
+241        /* run the make and report macros (the ODS excel block above is switched off) */
+242        %Make_RB;
+NOTE: DATA WORK.ADULT_RB
+
+
+NOTE: There were 6 observations read from the data set WORK.SURVEYS_YA.
+NOTE: The data set WORK.ADULT_RB has 6 observations and 8 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.CHILD_RB
+
+
+NOTE: There were 4 observations read from the data set WORK.SURVEYS_YC.
+NOTE: The data set WORK.CHILD_RB has 4 observations and 8 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.RB
+
+
+NOTE: There were 6 observations read from the data set WORK.ADULT_RB.
+NOTE: There were 4 observations read from the data set WORK.CHILD_RB.
+NOTE: The data set WORK.RB has 10 observations and 8 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SORT data=WORK.RB
+
+NOTE: There were 10 observations read from the data set WORK.RB.
+NOTE: The data set WORK.RB has 10 observations and 8 variables.
+NOTE: PROC SORT statement used.
+243        %Rpt_RB;
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE
