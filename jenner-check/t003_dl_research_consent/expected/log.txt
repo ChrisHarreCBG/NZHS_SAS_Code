@@ -1,0 +1,355 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2          ﻿
+3
+4
+5          *************************************************************************************************************************
+6          **                                                                                                                     **
+7          **                                                                                                                     **
+8          **  YEAR 11 DATA LINKING AND RESEARCH CONSENT                                                                          **
+9          **                                                                                                                     **
+10         **                                                                                                                     **
+11         *************************************************************************************************************************;
+12
+13         /*
+14
+15            1. Use NZHSRpt11_INITIALISE.sas to initialise source and ref datasets
+16               assign output filename to ods_file (as xlsx)
+17
+18            2. MAKE CONSENT DATASET MACRO
+19               %Make_Consent
+20                  -> DL
+21
+22            3. MAKE CONSENT REPORT MACRO
+23               %Rpt_Consent
+24                  -> proc tabulate
+25
+26            4. RUN MACROS AND SET UP ODS
+27               %Sheetname(shtname)
+28                  -> set sheetname per report macro
+29               Store output path/file name macros for output
+30               Open ODS sandwich
+31               Run %Make_Consent and %Rpt_Consent macros/write to excel
+32               Close ODS sandwich
+33
+34         */
+35
+36
+37         /* set up ref and source dataset */
+38         /* set up ref and source dataset (stand-in for NZHSRpt11_INITIALISE.sas: macro variables and small sample source datasets) */
+39         %let qtr_in=Qtr in (42, 43);
+40         %let yr_is=(Year EQ 11);
+41         %let key_NZHS=Qtr PSU NZHSHHID;
+42         %let path_out=./;
+43
+44         data surveys_ya;
+45            length NZHSHHID $11 A6_04 A6_08 $1 A6_10Surname $20 A6_10DOB $10;
+46            input Qtr PSU NZHSHHID $ A6_04 $ A6_08 $ A6_10Surname $ A6_10DOB $;
+47            datalines;
+54         ;
+55         run;
+NOTE: DATA WORK.SURVEYS_YA
+
+NOTE: Processing inline DATALINES (6 lines)
+
+NOTE: The data set WORK.SURVEYS_YA has 6 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+56
+57         data surveys_yc;
+58            length NZHSHHID $11 C6_04 C6_09 $1 C6_11Surname $20 C6_11DOB $10;
+59            input Qtr PSU NZHSHHID $ C6_04 $ C6_09 $ C6_11Surname $ C6_11DOB $;
+60            datalines;
+65         ;
+66         run;
+NOTE: DATA WORK.SURVEYS_YC
+
+NOTE: Processing inline DATALINES (4 lines)
+
+NOTE: The data set WORK.SURVEYS_YC has 4 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+67
+68         /* create output filename */
+69         %let ods_file=NZHS_Y11_DLResearch_Consent.xlsx;
+70
+71
+72
+73         /* block out put %include macros to log */
+74         %if 0 %then %do;
+75
+76         /*  check macros from NZHSRpt11_INITIALISE */
+77         %put &=path_out;     * output path ;
+78         %put &=qtr_in;       * current reporting quarters ;
+79         %put &=yr_is;        * current reporting year ;
+80         %put &=key_NZHS;     * by key ;
+81         %put &=ods_file;
+82
+83         %end;
+84         /* end block out put %include macros to log */
+85
+86
+87         %macro Make_Consent;
+88
+89         /* adult consent dataset */
+90         data DL_A(drop=A6_04 A6_08 A6_10Surname A6_10DOB);
+91            set surveys_ya(keep=&key_NZHS A6_04 A6_08 A6_10Surname A6_10DOB);
+92
+93            is_adult=1;
+94            is_child=0;
+95
+96            count_RS_Given = (A6_04 EQ '1');
+97            count_DL_Given = (A6_08 EQ '1');
+98            count_DL_Name=(A6_10Surname NE ' ' and length(strip(A6_10Surname)) GT 1);
+99            count_DL_DOB=(A6_10DOB NE ' ' and length(strip(A6_10DOB)) GT 1);
+100
+101           label
+102              count_RS_Given='Research Consent Given'
+103              count_DL_Given='Data Linkage Consent Given'
+104              count_DL_Name='Surname Provided'
+105              count_DL_DOB='DOB Provided'
+106           ;
+107        run;
+108
+109
+110        /* child consent dataset */
+111        data DL_C(drop=C6_04 C6_09 C6_11Surname C6_11DOB);
+112           set surveys_yc(keep=&key_NZHS C6_04 C6_09 C6_11Surname C6_11DOB);
+113
+114           is_adult=0;
+115           is_child=1;
+116
+117           count_RS_Given = (C6_04 EQ '1');
+118           count_DL_Given = (C6_09 EQ '1');
+119           count_DL_Name=(C6_11Surname NE ' ' and length(strip(C6_11Surname)) GT 1);
+120           count_DL_DOB=(C6_11DOB NE ' ' and length(strip(C6_11DOB)) GT 1);
+121
+122           label
+123              count_RS_Given='Research Consent Given'
+124              count_DL_Given='Consent Given'
+125              count_DL_Name='Surname Provided'
+126              count_DL_DOB='DOB Provided'
+127           ;
+128        run;
+129
+130        /* combined consent dataset */
+131        data DL;
+132           set
+133              DL_A
+134              DL_C
+135           ;
+136        run;
+137
+138        proc delete
+139              data=DL_A DL_C
+140           ;
+141        run;
+142
+143
+144        %mend Make_Consent;
+145
+146
+147        %macro Rpt_Consent;
+148
+149        /* adult DL consent */
+150        proc tabulate
+151              data=DL
+152              format=percent9.2
+153           ;
+154           where is_adult;
+155           title 'Adult Data Linkage Consent';
+156           class qtr;
+157           var count_RS_Given count_DL_Given count_DL_Name count_DL_DOB;
+158           tables
+159              count_DL_Given*mean=' ',
+160              qtr
+161              /
+162              box = 'Consent Rate'
+163           ;
+164        run;
+165        title;
+166
+167        /* adult DL Surname/DOB */
+168        proc tabulate
+169              data=DL /*DL_A*/
+170              format=percent9.2
+171           ;
+172           where (count_DL_Given EQ 1) and is_adult;
+173           title 'Adult Data Linkage: Surname and DOB Provided';
+174           class qtr;
+175           var count_RS_Given count_DL_Given count_DL_Name count_DL_DOB;
+176           tables
+177              (count_DL_Name count_DL_DOB)*mean=' ',
+178              qtr
+179              /
+180              box = 'ID Provided'
+181           ;
+182        run;
+183        title;
+184
+185        /* child DL consent */
+186        proc tabulate
+187              data=DL
+188              format=percent9.2
+189           ;
+190           where is_child;
+191           title 'Child Data Linkage Consent';
+192           class qtr;
+193           var count_RS_Given count_DL_Given count_DL_Name count_DL_DOB;
+194           tables
+195              count_DL_Given*mean=' ',
+196              qtr
+197              /
+198              box = 'Consent Rate'
+199           ;
+200        run;
+201        title;
+202
+203        /* child DL Surname/DOB */
+204        proc tabulate
+205              data=DL
+206              format=percent9.2
+207           ;
+208           where (count_DL_Given EQ 1) and is_child;
+209           title 'Child Data Linkage: Surname and DOB Provided';
+210           class qtr;
+211           var count_RS_Given count_DL_Given count_DL_Name count_DL_DOB;
+212           tables
+213              (count_DL_Name count_DL_DOB)*mean=' ',
+214              qtr
+215              /
+216              box = 'ID Provided'
+217           ;
+218        run;
+219        title;
+220
+221
+222        /* adult research consent */
+223        proc tabulate
+224              data=DL
+225              format=percent9.2
+226           ;
+227           where is_adult;
+228           title 'Adult Research Consent';
+229           class qtr;
+230           var count_RS_Given count_DL_Given count_DL_Name count_DL_DOB;
+231           tables
+232              count_RS_Given*mean=' ',
+233              qtr
+234              /
+235              box = 'Consent Rate'
+236           ;
+237        run;
+238        title;
+239
+240        /* child research consent */
+241        proc tabulate
+242              data=DL
+243              format=percent9.2
+244           ;
+245           where is_child;
+246           title 'Child Research Consent';
+247           class qtr;
+248           var count_RS_Given count_DL_Given count_DL_Name count_DL_DOB;
+249           tables
+250              count_RS_Given*mean=' ',
+251              qtr
+252              /
+253              box = 'Consent Rate'
+254           ;
+255        run;
+256        title;
+257
+258        %mend Rpt_Consent;
+259
+260
+261
+262
+263
+264        /* RUN OUTPUT */
+265
+266        /* create sheetname macro  for ODS */
+267        %macro Sheetname(shtname);
+268           ods excel options(sheet_name="&shtname");
+269        %mend sheetname;
+270
+271
+272
+273        /* create ods filepath/file name */
+274        %let ods_pathfile="&path_out.&ods_file";
+275
+276        %put &=ods_pathfile;
+277
+278
+279        /* START block out ods output */
+280        %if 0 %then %do;
+281
+282        /* run ODS process - initialise and run through each report with new sheetname */
+283
+284        /* open ODS sandwich */
+285        ods excel close;
+286        ods excel file = &ods_pathfile
+287        options(
+288           sheet_interval='page'
+289           embedded_titles='on'
+290        );
+291
+292
+293        /* run make macros and write to excel */
+294
+295        %Make_Consent;
+296        %Sheetname(Consent);
+297        %Rpt_Consent;
+298
+299        /* close ODS sandwich */
+300        ods excel close;
+301
+302
+303
+304        %end
+305        /* END block out ods output */
+306
+307
+308
+309
+310        /* run the make and report macros (the ODS excel block above is switched off) */
+311        %Make_Consent;
+ODS_PATHFILE="./NZHS_Y11_DLResearch_Consent.xlsx"
+NOTE: DATA WORK.DL_A
+
+
+NOTE: There were 6 observations read from the data set WORK.SURVEYS_YA.
+NOTE: The data set WORK.DL_A has 6 observations and 9 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.DL_C
+
+
+NOTE: There were 4 observations read from the data set WORK.SURVEYS_YC.
+NOTE: The data set WORK.DL_C has 4 observations and 9 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.DL
+
+
+NOTE: There were 6 observations read from the data set WORK.DL_A.
+NOTE: There were 4 observations read from the data set WORK.DL_C.
+NOTE: The data set WORK.DL has 10 observations and 9 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC DELETE datasets=DL_A DL_C
+
+NOTE: Deleting WORK.DL_A (memtype=DATA).
+NOTE: Deleting WORK.DL_C (memtype=DATA).
+312        %Rpt_Consent;
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE

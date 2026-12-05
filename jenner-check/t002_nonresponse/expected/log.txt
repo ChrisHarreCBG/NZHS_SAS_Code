@@ -1,0 +1,368 @@
+1          options obs=100; /* cap input rows for the captured run */
+NOTE: Option OBS changed to 100.
+2
+3
+4          *************************************************************************************************************************
+5          **                                                                                                                     **
+6          **                                                                                                                     **
+7          **  YEAR 11 NON-RESPONSE REPORTS                                                                                       **
+8          **                                                                                                                     **
+9          **                                                                                                                     **
+10         *************************************************************************************************************************;
+11
+12         /*
+13
+14            1. Use NZHSRpt11_INITIALISE.sas to initialise source and ref datasets
+15               assign output filename to ods_file (as xlsx)
+16
+17            2. MAKE NON-RESPONSE DATASET MACRO
+18               %Make_NonReponse(dsin)
+19                  -> NR_02
+20                     arguments are:
+21                        dsin = final_qa42
+22                               final_qa43
+23                               final_qc42
+24                               final_qc43
+25                     output is NR_02
+26
+27            3. MAKE NON-RESPONSE REPORT MACRO
+28               %Rpt_NonResponse(AC_QTR);
+29                  -> proc print Non-Response
+30                     input argument is for title:
+31                     Adult Qtr 42
+32                     Child Qtr 43
+33                     Adult Qtr 42
+34                     Child Qtr 43
+35               Run %Rpt_NonResponse after each run %Make_NonReponse
+36
+37            4. RUN MACROS AND SET UP ODS
+38               %Sheetname(shtname)
+39                  -> set sheetname per report macro
+40               Store output path/file name macros for output
+41               Open ODS sandwich
+42               Run %Sheetname %Make and %Rpt macros/write to excel
+43               Close ODS sandwich
+44
+45         */
+46
+47
+48         /* set up ref and source dataset */
+49         /* set up ref and source dataset (stand-in for NZHSRpt11_INITIALISE.sas: macro variables and small sample source datasets) */
+50         %let qtr_in=Qtr in (42, 43);
+51         %let yr_is=(Year EQ 11);
+52         %let key_NZHS=Qtr PSU NZHSHHID;
+53         %let path_out=./;
+54
+55         data final_qa42;
+56            length NZHSHHID $11 Q1 Q2 Q3 $4;
+57            input Qtr PSU NZHSHHID $ Q1 $ Q2 $ Q3 $;
+58            datalines;
+65         ;
+66         run;
+NOTE: DATA WORK.FINAL_QA42
+
+NOTE: Processing inline DATALINES (6 lines)
+
+NOTE: The data set WORK.FINAL_QA42 has 6 observations and 6 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+67
+68         /* create output filename */
+69         %let ods_file=NZHS_Y11_NonResponse.xlsx;
+70
+71
+72
+73         /* block out put %include macros to log */
+74         %if 0 %then %do;
+75
+76         /*  check macros from NZHSRpt11_INITIALISE */
+77         %put &=path_out;     * output path ;
+78         %put &=qtr_in;       * current reporting quarters ;
+79         %put &=yr_is;        * current reporting year ;
+80         %put &=key_NZHS;     * by key ;
+81         %put &=ods_file;
+82
+83         %end;
+84         /* end block out put %include macros to log */
+85
+86
+87         ********** MAKE NON-RESPONSE DATASETS MACROS **********;
+88         /* run each adult/child qtrs separately and report each immediately after dataset before next make */
+89
+90         %macro Make_NonReponse(dsin);
+91            /* dsin - input dataset
+92                     = final_qa42
+93                     = final_qa43
+94                     = final_qc42
+95                     = final_qc43
+96
+97               output dataset is NR_02, used as argument in Rpt macro
+98            */
+99
+100        /* get all char vars and values where not missing */
+101        data NR_01(keep=Variable Value);
+102           length Value $300.;
+103           set &dsin;
+104           array aq(*) _character_;
+105           do i = 1 to dim(aq);
+106              Variable =vname(aq[i]);
+107              Value = aq[i];
+108              if Value NE . then output;
+109           end;
+110        run;
+111
+112        /* ds NR_DKR = subset for Values = .K, .R */
+113        data NR_DKR;
+114           set NR_01(where=(Value in ('.K', '.R')));
+115        run;
+116
+117        /* get NR_tab_R = counts of .R in NR_DKR */
+118        ods select none;
+119        proc tabulate
+120              data=NR_DKR
+121              out=NR_tab_R
+122           ;
+123           where Value EQ '.R';
+124           class Variable;
+125           tables
+126              Variable,
+127              n
+128           ;
+129        run;
+130        ods select all;
+131
+132        /* get NR_tab_DK = counts of .K in NR_DKR */
+133        ods select none;
+134        proc tabulate
+135              data=NR_DKR
+136              out=NR_tab_DK
+137           ;
+138           where Value EQ '.K';
+139           class Variable;
+140           tables
+141              Variable,
+142              n
+143           ;
+144        run;
+145        ods select all;
+146
+147        /* get NR_tab_ALL = count all in NR_01 */
+148        ods select none;
+149        proc tabulate
+150              data=NR_01
+151              out=NR_tab_ALL
+152           ;
+153           class Variable;
+154           tables
+155              Variable,
+156              n
+157           ;
+158        run;
+159        ods select all;
+160
+161        /* rename N as R/DK/ALL + sort by Variable for merge */
+162        proc sort data=NR_tab_R(rename=(N=R));
+163           by Variable;
+164        run;
+165        proc sort data=NR_tab_DK(rename=(N=DK));
+166           by Variable;
+167        run;
+168        proc sort data=NR_tab_ALL(rename=(N=ALL));
+169           by Variable;
+170        run;
+171
+172        /* merge NR_Q42_tab_R NR_Q42_tab_DK NR_Q42_tab_ALL + replace missing with 0 */
+173        data NR_02;
+174           merge
+175              NR_tab_ALL
+176              NR_tab_DK
+177              NR_tab_R
+178           ;
+179           by Variable;
+180
+181           R = coalesce(R,0);
+182           DK = coalesce(DK,0);
+183
+184        run;
+185
+186        /* calculate stats */
+187        data NR_02;
+188           retain Variable DKR pcDK pcR pcDKR ALL;
+189           set NR_02(drop=_TYPE_ _PAGE_ _TABLE_);
+190
+191           DKR = sum(DK, R);
+192           pcDK = DK/ALL;
+193           pcR = R/ALL;
+194           pcDKR = DKR/ALL;
+195           format
+196              pcDK pcR pcDKR percent8.1;
+197           label
+198              Variable = 'Question'
+199              DKR = 'Obs'
+200              pcDK = 'DK %'
+201              pcR = 'R %'
+202              pcDKR = 'Total DKR %'
+203              All = 'Total Obs'
+204              R = 'R'
+205              DK = 'DK'
+206           ;
+207           if DKR gt 0 and pcDKR lt 1;
+208        run;
+209
+210        /* sort by descending percentate non-response (pcDKR) */
+211        proc sort data=NR_02;
+212           by descending pcDKR;
+213        run;
+214
+215        %mend Make_NonReponse;
+216
+217        ********** END MAKE NON-RESPONSE DATASETS MACROS **********;
+218
+219        ********** REPORT NON-RESPONSE MACROS **********;
+220
+221        %macro Rpt_NonResponse(AC_QTR);
+222        /* uses NR_02 as input dataset
+223           AC_QTR is adult/child qtr title text:
+224           Adult Qtr 42
+225           Adult Qtr 43
+226           Child Qtr 42
+227           Child Qtr 43
+228        */
+229
+230        proc print data=NR_02(where=(pcDKR GE 0.05)) noobs label;
+231           title "&AC_QTR - Non-Response/DKR";
+232           var Variable DKR pcDK pcR pcDKR All;
+233        run;
+234        title;
+235
+236        %mend Rpt_NonResponse;
+237
+238        ********** END REPORT NON-RESPONSE MACROS **********;
+239
+240
+241        /* RUN OUTPUT */
+242
+243        /* create sheetname macro  for ODS */
+244        %macro Sheetname(shtname);
+245           ods excel options(sheet_name="&shtname");
+246        %mend sheetname;
+247
+248
+249
+250        /* create ods filepath/file name */
+251        %let ods_pathfile="&path_out.&ods_file";
+252
+253        %put &=ods_pathfile;
+254
+255
+256        /* START block out ods output */
+257        %if 0 %then %do;
+258
+259        /* run ODS process - initialise and run through each report with new sheetname */
+260
+261        /* open ODS sandwich */
+262        ods excel close;
+263        ods excel file = &ods_pathfile
+264        options(
+265           sheet_interval='page'
+266           embedded_titles='on'
+267        );
+268
+269
+270        /* run make macros and write to excel */
+271        %Sheetname(Non_Reponse);
+272
+273        %Make_NonReponse(final_qa42);
+274        %Rpt_NonResponse(Adult Qtr 42);
+275
+276        %Make_NonReponse(final_qa43);
+277        %Rpt_NonResponse(Adult Qtr 43);
+278
+279        %Make_NonReponse(final_qc42);
+280        %Rpt_NonResponse(Child Qtr 42);
+281
+282        %Make_NonReponse(final_qc43);
+283        %Rpt_NonResponse(Child Qtr 43);
+284
+285
+286        /* close ODS sandwich */
+287        ods excel close;
+288
+289
+290
+291        %end
+292        /* END block out ods output */
+ODS_PATHFILE="./NZHS_Y11_NonResponse.xlsx"
+293
+294
+295        /* run the make and report macros (the ODS excel block above is switched off) */
+296        %Make_NonReponse(final_qa42);
+NOTE: DATA WORK.NR_01
+
+NOTE: Character values have been converted to numeric values at the places given by: (Line):(Column).
+
+NOTE: There were 6 observations read from the data set WORK.FINAL_QA42.
+NOTE: The data set WORK.NR_01 has 24 observations and 2 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.NR_DKR
+
+
+NOTE: There were 8 observations read from the data set WORK.NR_01.
+      WHERE Value in ('.K', '.R');
+NOTE: The data set WORK.NR_DKR has 8 observations and 2 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE
+NOTE: PROC TABULATE
+NOTE: PROC SORT data=WORK.NR_TAB_R
+
+NOTE: There were 2 observations read from the data set WORK.NR_TAB_R.
+NOTE: The data set WORK.NR_TAB_R has 2 observations and 5 variables.
+NOTE: PROC SORT statement used.
+NOTE: PROC SORT data=WORK.NR_TAB_DK
+
+NOTE: There were 2 observations read from the data set WORK.NR_TAB_DK.
+NOTE: The data set WORK.NR_TAB_DK has 2 observations and 5 variables.
+NOTE: PROC SORT statement used.
+NOTE: PROC SORT data=WORK.NR_TAB_ALL
+
+NOTE: There were 4 observations read from the data set WORK.NR_TAB_ALL.
+NOTE: The data set WORK.NR_TAB_ALL has 4 observations and 5 variables.
+NOTE: PROC SORT statement used.
+NOTE: DATA WORK.NR_02
+
+
+NOTE: There were 4 observations read from the data set WORK.NR_TAB_ALL.
+NOTE: There were 2 observations read from the data set WORK.NR_TAB_DK.
+NOTE: There were 2 observations read from the data set WORK.NR_TAB_R.
+NOTE: The data set WORK.NR_02 has 4 observations and 7 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: DATA WORK.NR_02
+
+
+NOTE: There were 4 observations read from the data set WORK.NR_02.
+NOTE: The data set WORK.NR_02 has 3 observations and 8 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+NOTE: PROC SORT data=WORK.NR_02
+
+NOTE: There were 3 observations read from the data set WORK.NR_02.
+NOTE: The data set WORK.NR_02 has 3 observations and 8 variables.
+NOTE: PROC SORT statement used.
+297        %Rpt_NonResponse(Adult Qtr 42);
+NOTE: PROC PRINT data=WORK.NR_02
+
+
+NOTE: There were 3 observations read from the data set WORK.NR_02.
+      WHERE pcDKR>=0.05;
+NOTE: PROC PRINT elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
